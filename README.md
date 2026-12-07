@@ -7,12 +7,14 @@ This is a simple Tampermonkey script that gives you a hot key (Ctrl / Command + 
 - **Ctrl / Command + K**: open the next unread email (from a list, an open thread, or any other Gmail page).
 - **Ctrl / Command + Delete**: delete the open email. Only active while viewing a thread.
 
+These are configurable via constants defined at the top of the userscript. Adjust as needed.
+
 ## Install
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/).
 2. Open the [raw script](https://raw.githubusercontent.com/rszrama/gmail-open-unread/main/gmail-open-unread.js) and click Install.
 
-## Created by Gemini
+## Created by Gemini (refined by Claude)
 
 Leaving this record here to remind us where AI stood on December 7, 2026:
 
