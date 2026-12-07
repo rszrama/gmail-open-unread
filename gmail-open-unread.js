@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gmail Open Unread
 // @namespace    https://github.com/rszrama/gmail-open-unread
-// @version      1.1
+// @version      1.2
 // @description  Press Cmd+K or Ctrl+K in Gmail to open the next unread message
 // @match        https://mail.google.com/mail/*
 // @run-at       document-idle
@@ -12,6 +12,14 @@
 
 (function () {
   'use strict';
+
+  // ---- Configuration ----------------------------------------------------
+  // Hotkeys match on KeyboardEvent.code (physical key, e.g. 'KeyK', 'Backspace',
+  // 'Delete', 'KeyJ'). `cmdOrCtrl` accepts either Command or Control; `shift`
+  // and `alt` must match exactly.
+  const HOTKEY_OPEN_UNREAD = { codes: ['KeyK'], cmdOrCtrl: true, shift: false, alt: false };
+  const HOTKEY_DELETE = { codes: ['Backspace', 'Delete'], cmdOrCtrl: true, shift: false, alt: false };
+  // ------------------------------------------------------------------------
 
   const WAIT_TIMEOUT_MS = 3000;
   const UNREAD_SEARCH_HASH = '#search/is%3Aunread';
@@ -26,6 +34,15 @@
       tag === 'TEXTAREA' ||
       tag === 'SELECT' ||
       el.isContentEditable
+    );
+  }
+
+  function matchesHotkey(e, hk) {
+    return (
+      hk.codes.includes(e.code) &&
+      hk.cmdOrCtrl === (e.metaKey || e.ctrlKey) &&
+      hk.shift === e.shiftKey &&
+      hk.alt === e.altKey
     );
   }
 
@@ -132,16 +149,15 @@
   window.addEventListener(
     'keydown',
     function (e) {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       if (e.repeat) return;
       // Keep default behavior when typing in compose/search boxes.
       if (isEditable(document.activeElement)) return;
 
-      if (e.code === 'KeyK') {
+      if (matchesHotkey(e, HOTKEY_OPEN_UNREAD)) {
         e.preventDefault();
         e.stopPropagation();
         openNextUnread();
-      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      } else if (matchesHotkey(e, HOTKEY_DELETE)) {
         if (deleteOpenMessage()) {
           e.preventDefault();
           e.stopPropagation();
