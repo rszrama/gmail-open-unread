@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gmail Open Unread
 // @namespace    https://github.com/rszrama/gmail-open-unread
-// @version      1.2
+// @version      1.3
 // @description  Press Cmd+K or Ctrl+K in Gmail to open the next unread message
 // @match        https://mail.google.com/mail/*
 // @run-at       document-idle
@@ -19,6 +19,7 @@
   // and `alt` must match exactly.
   const HOTKEY_OPEN_UNREAD = { codes: ['KeyK'], cmdOrCtrl: true, shift: false, alt: false };
   const HOTKEY_DELETE = { codes: ['Backspace', 'Delete'], cmdOrCtrl: true, shift: false, alt: false };
+  const HOTKEY_STAR_BACK = { codes: ['Enter', 'NumpadEnter'], cmdOrCtrl: true, shift: false, alt: false };
   // ------------------------------------------------------------------------
 
   const WAIT_TIMEOUT_MS = 3000;
@@ -146,6 +147,24 @@
     return clickElement(btn);
   }
 
+  // Stars the open thread (if not already starred), then navigates back.
+  function starOpenMessageAndGoBack() {
+    if (!getThreadHashParts()) return false;
+    // Gmail's star icon uses the (obfuscated) class "T-KT"; "T-KT-Jp" means already starred.
+    const stars = Array.from(
+      document.querySelectorAll('.T-KT, [role="checkbox"][aria-label*="tar"]')
+    ).filter((el) => isVisible(el) && !el.closest('tr.zA'));
+    const star = stars[0];
+    if (star) {
+      const starred =
+        star.classList.contains('T-KT-Jp') || star.getAttribute('aria-checked') === 'true';
+      if (!starred) clickElement(star);
+    }
+    // Let Gmail register the click before leaving the thread.
+    setTimeout(() => history.back(), 100);
+    return true;
+  }
+
   window.addEventListener(
     'keydown',
     function (e) {
@@ -157,6 +176,11 @@
         e.preventDefault();
         e.stopPropagation();
         openNextUnread();
+      } else if (matchesHotkey(e, HOTKEY_STAR_BACK)) {
+        if (starOpenMessageAndGoBack()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
       } else if (matchesHotkey(e, HOTKEY_DELETE)) {
         if (deleteOpenMessage()) {
           e.preventDefault();

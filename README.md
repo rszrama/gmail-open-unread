@@ -6,6 +6,7 @@ This is a simple Tampermonkey script that gives you a hot key (Ctrl / Command + 
 
 - **Ctrl / Command + K**: open the next unread email (from a list, an open thread, or any other Gmail page).
 - **Ctrl / Command + Delete**: delete the open email. Only active while viewing a thread.
+- **Ctrl / Command + Return**: star the open email (if it isn't already starred) and go back. Only active while viewing a thread.
 
 These are configurable via constants defined at the top of the userscript. Adjust as needed.
 
