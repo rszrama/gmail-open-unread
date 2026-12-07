@@ -1,14 +1,22 @@
 // ==UserScript==
 // @name         Gmail Open Unread
-// @namespace    http://tampermonkey.net
-// @version      1.0
+// @namespace    https://github.com/rszrama/gmail-open-unread
+// @version      1.1
 // @description  Press Cmd+K or Ctrl+K in Gmail to open the next unread message
 // @match        https://mail.google.com/mail/*
+// @run-at       document-idle
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/rszrama/gmail-open-unread/main/gmail-open-unread.js
+// @downloadURL  https://raw.githubusercontent.com/rszrama/gmail-open-unread/main/gmail-open-unread.js
 // ==/UserScript==
 
 (function () {
   'use strict';
+
+  const WAIT_TIMEOUT_MS = 3000;
+  const UNREAD_SEARCH_HASH = '#search/is%3Aunread';
+
+  let pending = null; // Guards against overlapping waits (e.g. repeated key presses).
 
   function isEditable(el) {
     if (!el) return false;
@@ -21,70 +29,123 @@
     );
   }
 
+  function isVisible(el) {
+    return !!el && el.offsetParent !== null;
+  }
+
   function clickElement(el) {
     if (!el) return false;
     ['mousedown', 'mouseup', 'click'].forEach((type) => {
       el.dispatchEvent(
-        new MouseEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          view: window,
-        })
+        new MouseEvent(type, { bubbles: true, cancelable: true, view: window })
       );
     });
     return true;
   }
 
+  // Gmail marks unread conversation rows with the (obfuscated) class "zE".
   function getVisibleUnreadRows() {
-    // Gmail marks unread conversation rows with class "zE"
-    return Array.from(document.querySelectorAll('tr.zE')).filter(
-      (row) => row.offsetParent !== null
-    );
+    return Array.from(document.querySelectorAll('tr.zE')).filter(isVisible);
+  }
+
+  // Any visible conversation row (read or unread) means we're on a list view.
+  function isListView() {
+    return Array.from(document.querySelectorAll('tr.zA')).some(isVisible);
+  }
+
+  // Thread views look like #inbox/<threadId> or #search/<query>/<threadId>.
+  function getThreadHashParts() {
+    const hash = location.hash.split('?')[0];
+    const parts = hash.split('/');
+    if (parts.length >= 2 && /^[A-Za-z0-9]{16,}$/.test(parts[parts.length - 1])) {
+      return parts;
+    }
+    return null;
+  }
+
+  function openRow(row) {
+    // Prefer the subject cell so we don't hit the checkbox/star columns.
+    clickElement(row.querySelector('td.xY') || row);
+  }
+
+  function waitForUnreadRow() {
+    if (pending) pending.disconnect();
+
+    const tryOpen = () => {
+      const rows = getVisibleUnreadRows();
+      if (rows.length === 0) return false;
+      stop();
+      openRow(rows[0]);
+      return true;
+    };
+
+    const observer = new MutationObserver(tryOpen);
+    const timer = setTimeout(stop, WAIT_TIMEOUT_MS);
+
+    function stop() {
+      observer.disconnect();
+      clearTimeout(timer);
+      if (pending === handle) pending = null;
+    }
+
+    const handle = { disconnect: stop };
+    pending = handle;
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    tryOpen();
   }
 
   function openNextUnread() {
-    // 1. If currently in a list view (Inbox, Label, Search), open the first visible unread row
+    // 1. On a list view: open the first visible unread row.
     const unreadRows = getVisibleUnreadRows();
     if (unreadRows.length > 0) {
-      return clickElement(unreadRows[0]);
+      openRow(unreadRows[0]);
+      return;
     }
 
-    // 2. If inside an open email thread, go back to the list view first, then open the next unread row
-    const backBtn = document.querySelector(
-      '[gh="tl"] [act="19"], div[aria-label="Back to Inbox"], div[data-tooltip^="Back to"]'
+    // 2. Inside a thread: go back to the list (locale-independent, via the URL hash).
+    const threadParts = getThreadHashParts();
+    if (threadParts) {
+      location.hash = threadParts.slice(0, -1).join('/');
+      waitForUnreadRow();
+      return;
+    }
+
+    // 3. Not on a list or thread (Settings, etc.): jump to unread mail.
+    if (!isListView()) {
+      location.hash = UNREAD_SEARCH_HASH;
+      waitForUnreadRow();
+    }
+    // Otherwise we're on a list with nothing unread; do nothing.
+  }
+
+  function deleteOpenMessage() {
+    if (!getThreadHashParts()) return false;
+    // Toolbar delete button: act="10" is stable across locales; aria-label is the fallback.
+    const candidates = document.querySelectorAll(
+      '[gh="tm"] [act="10"], [gh="tm"] div[aria-label="Delete"], div[role="button"][act="10"]'
     );
-
-    if (backBtn && backBtn.offsetParent !== null) {
-      clickElement(backBtn);
-
-      // Wait briefly for Gmail's list DOM to reappear, then open the next unread row
-      let attempts = 0;
-      const timer = setInterval(() => {
-        attempts++;
-        const rows = getVisibleUnreadRows();
-        if (rows.length > 0) {
-          clearInterval(timer);
-          clickElement(rows[0]);
-        } else if (attempts >= 15) {
-          clearInterval(timer);
-        }
-      }, 100);
-      return true;
-    }
-
-    return false;
+    const btn = Array.from(candidates).find(isVisible);
+    return clickElement(btn);
   }
 
   window.addEventListener(
     'keydown',
     function (e) {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-        // Keep default Cmd/Ctrl+K behavior when typing in compose/search boxes
-        if (isEditable(document.activeElement)) return;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.repeat) return;
+      // Keep default behavior when typing in compose/search boxes.
+      if (isEditable(document.activeElement)) return;
 
+      if (e.code === 'KeyK') {
         e.preventDefault();
         e.stopPropagation();
         openNextUnread();
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        if (deleteOpenMessage()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
       }
     },
     true
